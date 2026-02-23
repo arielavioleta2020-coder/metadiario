@@ -1,0 +1,42 @@
+name: metadiario
+description: "MetaDiario - Seguimiento de metas y hábitos"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"  # Rango más amplio y compatible
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Base de datos local
+  sqflite: ^2.4.2
+  path: ^1.9.0
+
+  # Utilidades
+  intl: ^0.19.0
+  provider: ^6.1.2
+
+  # Cámara e imágenes
+  image_picker: ^1.1.2
+
+  # Gráficos
+  fl_chart: ^0.69.0
+
+  # Notificaciones
+  flutter_local_notifications: ^17.2.3
+
+  # Compartir
+  share_plus: ^10.1.2
+
+  # Iconos Cupertino (opcional)
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0  # Mantén si es compatible
+
+flutter:
+  uses-material-design: true
