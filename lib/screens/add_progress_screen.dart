@@ -26,7 +26,7 @@ class _AddProgressScreenState extends State<AddProgressScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Nuevo progreso'),
+        title: const Text('Añadir progreso'), // Título mejorado
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
@@ -125,13 +125,19 @@ class _AddProgressScreenState extends State<AddProgressScreen> {
         goalId: widget.goal.id!,
         date: _selectedDate,
         value: _value,
-        completed: false, // Corregido: ahora es bool (false)
+        completed: false,
         note: _noteController.text.isEmpty ? null : _noteController.text,
         photoPath: _photoPath,
       );
 
-      await DatabaseService().insertProgressEntry(entry);
-      Navigator.pop(context);
+      try {
+        await DatabaseService().insertProgressEntry(entry);
+        Navigator.pop(context, true); // Devuelve true para indicar éxito
+      } catch (e) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error al guardar: $e')),
+        );
+      }
     }
   }
 

@@ -3,8 +3,8 @@ class ProgressEntry {
   int? goalId;
   int? habitId;
   DateTime date;
-  double? value; // para metas de cantidad
-  bool completed; // para hábitos (true/false)
+  double? value;
+  bool completed;
   String? note;
   String? photoPath;
 

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:metadiario/services/database_service.dart';
+import 'package:metadiario/services/export_service.dart';
 import 'package:metadiario/models/goal_model.dart';
 import 'package:metadiario/models/habit_model.dart';
 
@@ -15,6 +18,8 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
   late Future<List<Goal>> _goalsFuture;
   late Future<List<Habit>> _habitsFuture;
   late Future<Map<int, int>> _streaksFuture;
+  late Future<Map<DateTime, int>> _completionsFuture;
+  final DateFormat _dayFormat = DateFormat('E'); // 'Lun', 'Mar', etc.
 
   @override
   void initState() {
@@ -27,6 +32,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
       _goalsFuture = DatabaseService().getGoals();
       _habitsFuture = DatabaseService().getHabits();
       _streaksFuture = _loadStreaks();
+      _completionsFuture = DatabaseService().getCompletedHabitsLast7Days();
     });
   }
 
@@ -41,11 +47,38 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     return streaks;
   }
 
+  Future<void> _exportData() async {
+    // Guardamos el messenger antes del await para evitar problemas con el contexto
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ExportService().exportHabitsToCsv();
+      messenger.showSnackBar(
+        const SnackBar(content: Text('✅ Archivo CSV generado')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Error al exportar: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Estadísticas'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share),
+            onPressed: _exportData,
+            tooltip: 'Exportar a CSV',
+          ),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: () => _loadData(),
+            tooltip: 'Actualizar',
+          ),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: _loadData,
@@ -54,6 +87,117 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // ========== GRÁFICO DE BARRAS ==========
+              const Text(
+                'Hábitos completados (últimos 7 días)',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 20),
+              FutureBuilder<Map<DateTime, int>>(
+                future: _completionsFuture,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (snapshot.hasError) {
+                    return Center(child: Text('Error: ${snapshot.error}'));
+                  }
+
+                  final data = snapshot.data!;
+                  final sortedKeys = data.keys.toList()..sort();
+
+                  List<BarChartGroupData> barGroups = [];
+                  int index = 0;
+
+                  for (var date in sortedKeys) {
+                    final count = data[date] ?? 0;
+                    barGroups.add(
+                      BarChartGroupData(
+                        x: index,
+                        barRods: [
+                          BarChartRodData(
+                            toY: count.toDouble(),
+                            color: Theme.of(context).colorScheme.primary,
+                            width: 20,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ],
+                      ),
+                    );
+                    index++;
+                  }
+
+                  return Column(
+                    children: [
+                      SizedBox(
+                        height: 200,
+                        child: BarChart(
+                          BarChartData(
+                            alignment: BarChartAlignment.spaceAround,
+                            maxY: _getMaxY(data.values) + 1,
+                            barTouchData: BarTouchData(
+                              enabled: true,
+                              touchTooltipData: BarTouchTooltipData(
+                                getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                                  return BarTooltipItem(
+                                    '${rod.toY.toInt()} hábitos',
+                                    const TextStyle(color: Colors.white),
+                                  );
+                                },
+                              ),
+                            ),
+                            titlesData: FlTitlesData(
+                              bottomTitles: AxisTitles(
+                                sideTitles: SideTitles(
+                                  showTitles: true,
+                                  getTitlesWidget: (value, meta) {
+                                    final index = value.toInt();
+                                    if (index < 0 || index >= sortedKeys.length) {
+                                      return const Text('');
+                                    }
+                                    final date = sortedKeys[index];
+                                    return Text(_dayFormat.format(date));
+                                  },
+                                ),
+                              ),
+                              leftTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: true),
+                              ),
+                              topTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: false),
+                              ),
+                              rightTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: false),
+                              ),
+                            ),
+                            borderData: FlBorderData(show: false),
+                            gridData: const FlGridData(show: true),
+                            barGroups: barGroups,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          _buildStatCard(
+                              'Total',
+                              data.values.fold(0, (a, b) => a + b),
+                              Colors.blue),
+                          _buildStatCard(
+                              'Promedio',
+                              (data.values.fold(0, (a, b) => a + b) / 7).round(),
+                              Colors.green),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+
+              const SizedBox(height: 40),
+
+              // ========== METAS ==========
               const Text(
                 'Metas completadas vs activas',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -108,7 +252,10 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   );
                 },
               ),
+
               const SizedBox(height: 40),
+
+              // ========== RACHAS DE HÁBITOS ==========
               const Text(
                 'Rachas de hábitos',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -150,9 +297,19 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                             child: ListTile(
                               title: Text(habit.name),
                               subtitle: Text('Racha actual: $streak días'),
-                              trailing: Icon(
-                                Icons.local_fire_department,
-                                color: streak > 0 ? Colors.orange : Colors.grey,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text('$streak días'),
+                                  IconButton(
+                                    icon: const Icon(Icons.share, size: 20),
+                                    onPressed: () {
+                                      Share.share(
+                                        '🔥 ¡Tengo una racha de $streak días en el hábito "${habit.name}"! #MetaDiario',
+                                      );
+                                    },
+                                  ),
+                                ],
                               ),
                             ),
                           );
@@ -167,6 +324,11 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
         ),
       ),
     );
+  }
+
+  double _getMaxY(Iterable<int> values) {
+    if (values.isEmpty) return 5.0;
+    return values.reduce((a, b) => a > b ? a : b).toDouble();
   }
 
   Widget _buildStatCard(String label, int value, Color color) {

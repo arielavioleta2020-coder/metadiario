@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:metadiario/models/habit_model.dart';
 import 'package:metadiario/services/database_service.dart';
+import 'package:metadiario/services/notification_service.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class AddEditHabitScreen extends StatefulWidget {
   final Habit? habit;
@@ -18,7 +20,7 @@ class _AddEditHabitScreenState extends State<AddEditHabitScreen> {
   List<int> _selectedDays = [];
   TimeOfDay? _reminderTime;
   bool _isActive = true;
-  bool _isSaving = false; // Control para evitar múltiples envíos
+  bool _isSaving = false;
 
   final List<String> _weekDays = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
   final List<int> _dayValues = [1, 2, 3, 4, 5, 6, 7];
@@ -43,10 +45,9 @@ class _AddEditHabitScreenState extends State<AddEditHabitScreen> {
   }
 
   Future<void> _saveHabit() async {
-    if (_isSaving) return; // Evita doble clic
+    if (_isSaving) return;
     setState(() => _isSaving = true);
 
-    // Validaciones
     if (!_formKey.currentState!.validate()) {
       setState(() => _isSaving = false);
       return;
@@ -60,6 +61,7 @@ class _AddEditHabitScreenState extends State<AddEditHabitScreen> {
     }
 
     _formKey.currentState!.save();
+
     try {
       final habit = Habit(
         id: widget.habit?.id,
@@ -70,23 +72,95 @@ class _AddEditHabitScreenState extends State<AddEditHabitScreen> {
         isActive: _isActive,
       );
 
-      print('🔵 Intentando guardar hábito: ${habit.name}');
+      debugPrint('🔵 Intentando guardar hábito: ${habit.name}');
 
-      if (widget.habit == null) {
-        await DatabaseService().insertHabit(habit);
-        print('✅ Hábito insertado correctamente');
-      } else {
-        await DatabaseService().updateHabit(habit);
-        print('✅ Hábito actualizado correctamente');
+      // Verificar permiso si hay recordatorio
+      if (_reminderTime != null && _isActive) {
+        bool hasPermission = await NotificationService().requestExactAlarmPermission();
+        if (!hasPermission) {
+          bool? goToSettings;
+          if (mounted) {
+            goToSettings = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Permiso necesario'),
+                content: const Text(
+                    'Para programar recordatorios exactos, necesitas conceder permiso en Ajustes. '
+                    '¿Quieres abrir Ajustes?'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Cancelar'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Ir a Ajustes'),
+                  ),
+                ],
+              ),
+            );
+          }
+          if (goToSettings == true && mounted) {
+            await openAppSettings();
+          }
+        }
       }
 
-      Navigator.pop(context, true); // Indicar éxito
+      if (widget.habit == null) {
+        int newId = await DatabaseService().insertHabit(habit);
+        if (_reminderTime != null && _isActive) {
+          try {
+            await NotificationService().scheduleDailyHabitNotification(
+                  habitId: newId,
+                  habitName: habit.name,
+                  time: _reminderTime!,
+                );
+          } catch (e) {
+            debugPrint('❌ Error al programar notificación: $e');
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('No se pudo programar recordatorio: ${e.toString()}')),
+              );
+            }
+          }
+        }
+        debugPrint('✅ Hábito insertado correctamente con id: $newId');
+      } else {
+        await DatabaseService().updateHabit(habit);
+        await NotificationService().cancelHabitNotification(habit.id!);
+        if (_reminderTime != null && _isActive) {
+          try {
+            await NotificationService().scheduleDailyHabitNotification(
+                  habitId: habit.id!,
+                  habitName: habit.name,
+                  time: _reminderTime!,
+                );
+          } catch (e) {
+            debugPrint('❌ Error al programar notificación: $e');
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('No se pudo programar recordatorio: ${e.toString()}')),
+              );
+            }
+          }
+        }
+        debugPrint('✅ Hábito actualizado correctamente');
+      }
+
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
     } catch (e) {
-      print('❌ Error al guardar: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al guardar: $e')),
-      );
-      setState(() => _isSaving = false);
+      debugPrint('❌ Error al guardar: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error al guardar: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
     }
   }
 
@@ -158,7 +232,7 @@ class _AddEditHabitScreenState extends State<AddEditHabitScreen> {
               ),
               const SizedBox(height: 20),
               ElevatedButton(
-                onPressed: _isSaving ? null : _saveHabit,
+                onPressed: _saveHabit,
                 style: ElevatedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 48),
                 ),

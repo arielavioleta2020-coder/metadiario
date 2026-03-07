@@ -291,6 +291,46 @@ class DatabaseService {
     );
   }
 
+  // NUEVO MÉTODO PARA OBTENER COMPLETACIONES DE LOS ÚLTIMOS 7 DÍAS
+  Future<Map<DateTime, int>> getCompletedHabitsLast7Days() async {
+    final db = await database;
+    final now = DateTime.now();
+    
+    // Calcular fecha de hace 7 días (incluyendo hoy)
+    final sevenDaysAgo = DateTime(now.year, now.month, now.day - 6);
+    
+    // Formato para la consulta
+    final startDate = _formatDate(sevenDaysAgo);
+    final endDate = _formatDate(now);
+    
+    final result = await db.rawQuery('''
+      SELECT date, COUNT(*) as count
+      FROM habit_completions
+      WHERE date BETWEEN ? AND ?
+      GROUP BY date
+      ORDER BY date ASC
+    ''', [startDate, endDate]);
+    
+    Map<DateTime, int> counts = {};
+    
+    // Inicializar todos los días con 0
+    for (int i = 0; i < 7; i++) {
+      final day = DateTime(now.year, now.month, now.day - (6 - i));
+      counts[DateTime(day.year, day.month, day.day)] = 0;
+    }
+    
+    // Llenar con los datos reales
+    for (var row in result) {
+      final dateStr = row['date'] as String;
+      final count = row['count'] as int;
+      final dateParts = dateStr.split('-');
+      final date = DateTime(int.parse(dateParts[0]), int.parse(dateParts[1]), int.parse(dateParts[2]));
+      counts[date] = count;
+    }
+    
+    return counts;
+  }
+
   // ----- PROGRESS ENTRIES -----
   Future<int> insertProgressEntry(ProgressEntry entry) async {
     final db = await database;

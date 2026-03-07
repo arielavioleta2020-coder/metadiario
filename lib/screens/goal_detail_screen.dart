@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import '../models/goal_model.dart';
 import '../services/database_service.dart';
 import '../models/progress_entry.dart';
@@ -29,12 +30,30 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
     });
   }
 
+  Future<void> _shareGoalProgress() async {
+    double progress = await DatabaseService().getGoalProgress(
+      widget.goal.id!,
+      widget.goal.targetValue ?? 0,
+    );
+    String message = '🎯 Meta: ${widget.goal.title}\n';
+    message += 'Progreso: ${(progress * 100).toStringAsFixed(1)}%';
+    if (widget.goal.type == 'quantity') {
+      message += ' (objetivo: ${widget.goal.targetValue} ${widget.goal.unit})';
+    }
+    message += '\n¡Sigue así! #MetaDiario';
+    await Share.share(message);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.goal.title),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.share),
+            onPressed: _shareGoalProgress,
+          ),
           IconButton(
             icon: const Icon(Icons.edit),
             onPressed: () async {
@@ -49,29 +68,7 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.delete),
-            onPressed: () async {
-              final confirm = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Eliminar meta'),
-                  content: const Text('¿Estás seguro? Se perderán todos los registros.'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text('Cancelar'),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text('Eliminar'),
-                    ),
-                  ],
-                ),
-              );
-              if (confirm == true) {
-                await DatabaseService().deleteGoal(widget.goal.id!);
-                Navigator.pop(context);
-              }
-            },
+            onPressed: _deleteGoal,
           ),
         ],
       ),
@@ -84,7 +81,6 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
           final entries = snapshot.data ?? [];
           return Column(
             children: [
-              // Info de la meta
               Container(
                 padding: const EdgeInsets.all(16),
                 color: Colors.grey[100],
@@ -109,7 +105,9 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
                           if (widget.goal.description.isNotEmpty)
                             Text(widget.goal.description),
                           if (widget.goal.type == 'quantity')
-                            Text('Objetivo: ${widget.goal.targetValue} ${widget.goal.unit}'),
+                            Text(
+                              'Objetivo: ${widget.goal.targetValue} ${widget.goal.unit ?? ''}',
+                            ),
                           if (widget.goal.deadline != null)
                             Text('Fecha límite: ${_formatDate(widget.goal.deadline!)}'),
                         ],
@@ -118,8 +116,6 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
                   ],
                 ),
               ),
-
-              // Lista de registros
               Expanded(
                 child: entries.isEmpty
                     ? const Center(child: Text('No hay registros aún'))
@@ -132,9 +128,9 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
                                 ? const Icon(Icons.image)
                                 : const Icon(Icons.note),
                             title: Text(_formatDate(entry.date)),
-                            subtitle: Text(entry.note ?? ''),
+                            subtitle: entry.note != null ? Text(entry.note!) : null,
                             trailing: entry.value != null
-                                ? Text('${entry.value} ${widget.goal.unit}')
+                                ? Text('${entry.value} ${widget.goal.unit ?? ''}')
                                 : null,
                           );
                         },
@@ -157,6 +153,30 @@ class _GoalDetailScreenState extends State<GoalDetailScreen> {
         },
       ),
     );
+  }
+
+  Future<void> _deleteGoal() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar meta'),
+        content: const Text('¿Estás seguro? Se perderán todos los registros.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await DatabaseService().deleteGoal(widget.goal.id!);
+      Navigator.pop(context);
+    }
   }
 
   String _formatDate(DateTime date) {
